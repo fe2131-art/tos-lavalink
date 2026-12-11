@@ -1,0 +1,229 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Lavalink image
+    # (fredboat/lavalink on
+    # Docker Hub, the Lavalink
+    # project's automated-build
+    # image; its OCI labels name
+    # github.com/lavalink-devs/
+    # Lavalink as source),
+    # version-pinned to the
+    # 4.2.2-alpine tag for amd64
+    # and arm64 (verified from
+    # the registry manifest), not
+    # latest. The image is
+    # bundled unmodified.
+    # Lavalink is MIT licensed,
+    # bundled dependencies under
+    # their own licences, and
+    # the Lavalink and Discord
+    # names are trademarks of
+    # their owners (see the
+    # .lang, disclosed in all 26
+    # languages).
+    # IMPORTANT: this is an
+    # audio sending node for a
+    # Discord bot, not a music
+    # player with a web UI. Your
+    # own Discord bot must
+    # connect to it (REST and
+    # WebSocket on this one
+    # port) with the generated
+    # password below; without a
+    # bot there is nothing to
+    # open in a browser. There
+    # is no database: the only
+    # state is application.yml
+    # and the log files in the
+    # TOS data folder (privacy,
+    # see the .lang in all 26
+    # languages).
+    image: fredboat/lavalink:4.2.2-alpine
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder holds
+    # application.yml (seeded
+    # on first start with a
+    # random password, mode
+    # 600, see below) and the
+    # logs/ folder. An empty
+    # folder is safe: first
+    # start seeds it (verified
+    # live). Keep the folder
+    # private: application.yml
+    # holds the node password
+    # your Discord bot needs.
+    # Deleting the app data
+    # folder deletes the config,
+    # the password and the logs.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/lavalink-data
+    # REST/WebSocket port only
+    # (2333 inside the
+    # container, Lavalink's own
+    # port) at <NAS>:18451.
+    # This is the only published
+    # port; Prometheus metrics
+    # stay disabled in the
+    # seeded config and nothing
+    # else listens. Plain HTTP
+    # and ws without encryption:
+    # trusted LAN only, never
+    # expose it to the internet.
+    ports:
+      - "18451:2333"
+    # Only the timezone, a
+    # loopback proxy bypass and
+    # LD_LIBRARY_PATH are set
+    # (the last points at the
+    # image's Zulu JDK libraries,
+    # needed where /proc is not
+    # mounted so the Java
+    # launcher finds libjli.so;
+    # harmless elsewhere, same
+    # shape as Flowable REST).
+    # No credential is
+    # packaged: the password is
+    # generated into
+    # application.yml on first
+    # start (see below), never
+    # the fixed value from the
+    # upstream example config.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+      - LD_LIBRARY_PATH=/usr/lib/jvm/zulu17/lib:/usr/lib/jvm/zulu17/lib/server
+    # user: "0:0" is DELIBERATE
+    # for the start wrapper
+    # only, same shape as
+    # Airflow / ArangoDB: the
+    # wrapper must seed
+    # application.yml into the
+    # TOS data folder (which a
+    # root-owned folder would
+    # make unwritable for the
+    # image's lavalink user) and
+    # chown that folder to uid
+    # 322, then it drops
+    # privileges with setpriv
+    # and the Lavalink server
+    # itself runs as the
+    # unprivileged lavalink user
+    # uid/gid 322 (the official
+    # image's own user). No
+    # privileged mode, host
+    # networking or device
+    # access is needed (2333 is
+    # above the privileged port
+    # range).
+    user: "0:0"
+    # No credential is packaged.
+    # The upstream example
+    # application.yml carries a
+    # fixed password, so this
+    # wrapper seeds
+    # /lavalink-data/
+    # application.yml on first
+    # start with a random
+    # 64-hex-character password
+    # (mode 600) instead, and
+    # never overwrites an
+    # existing file, so the
+    # password survives restarts
+    # (verified live: the
+    # generated password
+    # authenticates, the fixed
+    # upstream example value is
+    # rejected). Read the
+    # password from
+    # application.yml in the
+    # app data folder and give
+    # it to your Discord bot.
+    # Seeded audio sources:
+    # Bandcamp, SoundCloud,
+    # Twitch, Vimeo and Nico
+    # enabled; YouTube (the
+    # deprecated built-in
+    # source), HTTP and local
+    # files disabled. HTTP is
+    # off on purpose: an
+    # authenticated client could
+    # otherwise make the node
+    # fetch arbitrary URLs from
+    # the NAS network (SSRF /
+    # NAS IP exposure, which
+    # upstream also warns
+    # about); verified live that
+    # an http: identifier is not
+    # fetched. An admin can edit
+    # application.yml to change
+    # sources at their own risk.
+    # Prometheus metrics and
+    # Sentry stay off (empty
+    # DSN) and no plugins are
+    # configured, so nothing is
+    # downloaded at startup.
+    # Third-party API
+    # disclosure: Twitch is
+    # contacted at startup to
+    # fetch its source keys
+    # (verified live in the log),
+    # and when your bot
+    # plays or searches a track,
+    # Lavalink connects to the
+    # enabled source services
+    # (Bandcamp, SoundCloud,
+    # Twitch, Vimeo, Nico) and
+    # sends them the track
+    # identifier or search query
+    # and the NAS public IP;
+    # Discord voice servers are
+    # contacted when a bot joins
+    # a voice channel through
+    # this node. No telemetry
+    # or analytics is sent by
+    # this package. This is
+    # disclosed in the .lang in
+    # all 26 languages.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /lavalink-data/logs
+        if [ ! -s /lavalink-data/application.yml ]; then
+          pw=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          umask 077
+          printf '%s\n' 'server:' '  port: 2333' '  address: 0.0.0.0' 'lavalink:' '  server:' "    password: \"$pw\"" '    sources:' '      youtube: false' '      bandcamp: true' '      soundcloud: true' '      twitch: true' '      vimeo: true' '      nico: true' '      http: false' '      local: false' 'metrics:' '  prometheus:' '    enabled: false' 'sentry:' '  dsn: ""' 'logging:' '  file:' '    path: /lavalink-data/logs/' > /lavalink-data/application.yml
+          chmod 600 /lavalink-data/application.yml
+        fi
+        chown -R 322:322 /lavalink-data
+        exec setpriv --reuid=322 --regid=322 --clear-groups java -jar Lavalink.jar --spring.config.additional-location=file:/lavalink-data/
+    # Healthcheck reads the
+    # generated password from
+    # application.yml and GETs
+    # the authenticated
+    # /v4/info endpoint on
+    # loopback with wget
+    # (present in the Alpine
+    # image). Proxy variables
+    # are unset first so the
+    # probe always goes
+    # directly to loopback.
+    # Verified live: exit 0
+    # against the running
+    # server, non-zero with a
+    # wrong password or port.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; pw=$(sed -n 's/^[[:space:]]*password:[[:space:]]*\"\\{0,1\\}\\([^\"]*\\)\"\\{0,1\\}$/\\1/p' /lavalink-data/application.yml | head -n 1); wget -q -O /dev/null --header=\"Authorization: $pw\" http://127.0.0.1:2333/v4/info"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+x-app-meta:
+  web:
+    port: 18451
+    protocol: http
