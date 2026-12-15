@@ -95,30 +95,14 @@ services:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
       - LD_LIBRARY_PATH=/usr/lib/jvm/zulu17/lib:/usr/lib/jvm/zulu17/lib/server
-    # user: "0:0" is DELIBERATE
-    # for the start wrapper
-    # only, same shape as
-    # Airflow / ArangoDB: the
-    # wrapper must seed
-    # application.yml into the
-    # TOS data folder (which a
-    # root-owned folder would
-    # make unwritable for the
-    # image's lavalink user) and
-    # chown that folder to uid
-    # 322, then it drops
-    # privileges with setpriv
-    # and the Lavalink server
-    # itself runs as the
-    # unprivileged lavalink user
-    # uid/gid 322 (the official
-    # image's own user). No
-    # privileged mode, host
-    # networking or device
-    # access is needed (2333 is
-    # above the privileged port
-    # range).
-    user: "0:0"
+    # V1 remediation 2026-12-15 (campaign batch B4): runs as
+    # uid/gid 322 (lavalink), the official image's own user.
+    # The TOS installer chowns the app data folder
+    # (/lavalink-data) to this UID, so the wrapper no longer
+    # needs root to seed application.yml or chown the folder;
+    # the setpriv drop is removed and the JVM is execed
+    # directly as this user.
+    user: "322:322"
     # No credential is packaged.
     # The upstream example
     # application.yml carries a
@@ -199,8 +183,10 @@ services:
           printf '%s\n' 'server:' '  port: 2333' '  address: 0.0.0.0' 'lavalink:' '  server:' "    password: \"$pw\"" '    sources:' '      youtube: false' '      bandcamp: true' '      soundcloud: true' '      twitch: true' '      vimeo: true' '      nico: true' '      http: false' '      local: false' 'metrics:' '  prometheus:' '    enabled: false' 'sentry:' '  dsn: ""' 'logging:' '  file:' '    path: /lavalink-data/logs/' > /lavalink-data/application.yml
           chmod 600 /lavalink-data/application.yml
         fi
-        chown -R 322:322 /lavalink-data
-        exec setpriv --reuid=322 --regid=322 --clear-groups java -jar Lavalink.jar --spring.config.additional-location=file:/lavalink-data/
+        # Runs as uid 322 already (user: above); the old chown
+        # and setpriv drop are removed. The config file is
+        # created by this user, so it is already owned by 322.
+        exec java -jar Lavalink.jar --spring.config.additional-location=file:/lavalink-data/
     # Healthcheck reads the
     # generated password from
     # application.yml and GETs
